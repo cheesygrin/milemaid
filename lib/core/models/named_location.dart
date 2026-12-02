@@ -17,7 +17,9 @@ class NamedLocation {
   /// Free-text purpose applied when the user classifies a trip at this place.
   final String? defaultPurpose;
 
-  /// The place that opens and closes a workday session (leave → return).
+  /// The user's home. It opens and closes a workday (leave → return).
+  /// Drives ending here after work are the drive back to the home office;
+  /// other drives ending here are personal.
   final bool isHome;
   final DateTime createdAt;
 

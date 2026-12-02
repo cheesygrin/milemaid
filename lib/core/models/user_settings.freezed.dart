@@ -31,10 +31,10 @@ mixin _$UserSettings {
   bool get geocodingEnabled => throw _privateConstructorUsedError;
   String get defaultVehicleId => throw _privateConstructorUsedError;
 
-  /// Work-hours windows that auto-classify drives as Business.
+  /// Work-hours windows. Arriving during these hours counts toward a work guess.
   List<WorkHours> get workHours => throw _privateConstructorUsedError;
 
-  /// Saved places that auto-classify drives starting near them as Business.
+  /// Legacy place list. Moved into Places once, then cleared.
   List<NamedLocation> get namedLocations => throw _privateConstructorUsedError;
 
   /// User-defined category labels (label + color).
@@ -333,10 +333,10 @@ class _$UserSettingsImpl extends _UserSettings {
   @JsonKey()
   final String defaultVehicleId;
 
-  /// Work-hours windows that auto-classify drives as Business.
+  /// Work-hours windows. Arriving during these hours counts toward a work guess.
   final List<WorkHours> _workHours;
 
-  /// Work-hours windows that auto-classify drives as Business.
+  /// Work-hours windows. Arriving during these hours counts toward a work guess.
   @override
   @JsonKey()
   List<WorkHours> get workHours {
@@ -345,10 +345,10 @@ class _$UserSettingsImpl extends _UserSettings {
     return EqualUnmodifiableListView(_workHours);
   }
 
-  /// Saved places that auto-classify drives starting near them as Business.
+  /// Legacy place list. Moved into Places once, then cleared.
   final List<NamedLocation> _namedLocations;
 
-  /// Saved places that auto-classify drives starting near them as Business.
+  /// Legacy place list. Moved into Places once, then cleared.
   @override
   @JsonKey()
   List<NamedLocation> get namedLocations {
@@ -488,11 +488,11 @@ abstract class _UserSettings extends UserSettings {
   String get defaultVehicleId;
   @override
 
-  /// Work-hours windows that auto-classify drives as Business.
+  /// Work-hours windows. Arriving during these hours counts toward a work guess.
   List<WorkHours> get workHours;
   @override
 
-  /// Saved places that auto-classify drives starting near them as Business.
+  /// Legacy place list. Moved into Places once, then cleared.
   List<NamedLocation> get namedLocations;
   @override
 

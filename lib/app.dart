@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:milemaid/core/models/trip.dart';
+import 'package:milemaid/core/services/daily_summary_service.dart';
 import 'package:milemaid/core/services/database_service.dart';
 import 'package:milemaid/core/services/purchase_service.dart';
 import 'package:milemaid/core/services/tracking_health_service.dart';
 import 'package:milemaid/core/services/tracking_service.dart';
 import 'package:milemaid/core/services/trip_enricher.dart';
 import 'package:milemaid/core/services/trip_sync_service.dart';
+import 'package:milemaid/core/services/work_pattern_service.dart';
 import 'package:milemaid/features/dashboard/providers/dashboard_provider.dart';
 import 'package:milemaid/features/trips/providers/trips_provider.dart';
 import 'package:milemaid/features/auth/presentation/login_screen.dart';
@@ -26,6 +28,7 @@ import 'package:milemaid/features/settings/presentation/vehicles_screen.dart';
 import 'package:milemaid/features/settings/presentation/purposes_screen.dart';
 import 'package:milemaid/features/settings/providers/settings_provider.dart';
 import 'package:milemaid/features/trips/presentation/add_manual_trip_screen.dart';
+import 'package:milemaid/features/trips/presentation/day_review_screen.dart';
 import 'package:milemaid/features/trips/presentation/review_deck_screen.dart';
 import 'package:milemaid/features/trips/presentation/trip_detail_screen.dart';
 import 'package:milemaid/features/trips/presentation/trips_list_screen.dart';
@@ -164,6 +167,10 @@ final _router = GoRouter(
       builder: (context, state) => const ReviewDeckScreen(),
     ),
     GoRoute(
+      path: '/day-review',
+      builder: (context, state) => const DayReviewScreen(),
+    ),
+    GoRoute(
       path: '/add-manual',
       builder: (context, state) => const AddManualTripScreen(),
     ),
@@ -235,18 +242,34 @@ class _AppBootstrapState extends ConsumerState<_AppBootstrap>
     TrackingService().pendingClassifyTripId.addListener(_openPendingTrip);
     TrackingService().pendingWorkdayPrompt.addListener(_openWorkdayPrompt);
     PurchaseService.instance.isPro.addListener(_syncWhenProStarts);
+    DailySummaryService.instance.openReviewRequests
+        .addListener(_openDayReviewIfRequested);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _resumeTrackingIfNeeded();
-      // The app may have been launched by tapping a drive notification.
+      // The app may have been launched by tapping a notification.
       _openPendingTrip();
       _openWorkdayPrompt();
+      _openDayReviewIfRequested();
       unawaited(
         TrackingHealthService.instance.checkAndAlert(
           trackerRunning: TrackingService().isTracking,
         ),
       );
+      // Re-score unconfirmed drives and reschedule the end-of-day summary.
+      unawaited(WorkPatternService.instance.refresh());
     });
+  }
+
+  int _handledReviewRequests = 0;
+
+  /// The end-of-day summary was tapped: open the day review.
+  void _openDayReviewIfRequested() {
+    final requests = DailySummaryService.instance.openReviewRequests.value;
+    if (requests == _handledReviewRequests) return;
+    _handledReviewRequests = requests;
+    if (!DatabaseService().getSettings().hasCompletedOnboarding) return;
+    _router.push('/day-review');
   }
 
   @override
@@ -256,6 +279,8 @@ class _AppBootstrapState extends ConsumerState<_AppBootstrap>
     TrackingService().pendingClassifyTripId.removeListener(_openPendingTrip);
     TrackingService().pendingWorkdayPrompt.removeListener(_openWorkdayPrompt);
     PurchaseService.instance.isPro.removeListener(_syncWhenProStarts);
+    DailySummaryService.instance.openReviewRequests
+        .removeListener(_openDayReviewIfRequested);
     DatabaseService().onTripsChanged = null;
     super.dispose();
   }
@@ -309,6 +334,7 @@ class _AppBootstrapState extends ConsumerState<_AppBootstrap>
       TrackingService().checkForEndedTrip();
       // Pick up a renewal, expiry or refund since the app was last open.
       unawaited(PurchaseService.instance.refreshEntitlement());
+      unawaited(WorkPatternService.instance.refresh());
       // Fill in missing addresses in the background (one pass at a time),
       // only for people who turned on "Record addresses": the lookup sends
       // trip endpoints to Apple. Errors are swallowed here: a failed geocoder

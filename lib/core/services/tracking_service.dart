@@ -7,16 +7,14 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:milemaid/core/constants/app_strings.dart';
 import 'package:milemaid/core/models/trip.dart';
-import 'package:milemaid/core/services/auto_classifier.dart';
+import 'package:milemaid/core/services/daily_summary_service.dart';
 import 'package:milemaid/core/services/database_service.dart';
 import 'package:milemaid/core/services/location_service.dart';
-import 'package:milemaid/core/services/place_matcher.dart';
 import 'package:milemaid/core/services/tracking_health_service.dart';
 import 'package:milemaid/core/services/trip_enricher.dart';
 import 'package:milemaid/core/services/trip_sync_service.dart';
-import 'package:milemaid/core/services/workday_session.dart';
+import 'package:milemaid/core/services/work_pattern_service.dart';
 import 'package:milemaid/core/services/workday_session_service.dart';
 import 'package:milemaid/core/utils/date_helpers.dart';
 import 'package:milemaid/core/utils/distance_calculator.dart';
@@ -78,8 +76,8 @@ class TrackingService {
   Future<void> initialize() async {
     await _initNotifications();
     await _initForegroundTask();
-    WorkdaySessionService.instance.attachNotifications(_notifications);
     WorkdaySessionService.instance.loadPending();
+    DailySummaryService.instance.attachNotifications(_notifications);
     TrackingHealthService.instance.attachNotifications(_notifications);
   }
 
@@ -120,6 +118,17 @@ class TrackingService {
                 options: foreground),
           ],
         ),
+        // End-of-day summary: "Looks right" confirms the drives as shown.
+        DarwinNotificationCategory(
+          DailySummaryService.okCategory,
+          actions: <DarwinNotificationAction>[
+            DarwinNotificationAction.plain(
+                DailySummaryService.actionLooksRight, 'Looks right',
+                options: foreground),
+          ],
+        ),
+        // Summary with drives the app isn't sure about: tap to review only.
+        DarwinNotificationCategory(DailySummaryService.reviewCategory),
       ],
     );
 
@@ -163,7 +172,10 @@ class TrackingService {
       pendingClassifyTripId.value = null;
       return;
     }
-
+    if (payload?.startsWith(DailySummaryService.payloadPrefix) ?? false) {
+      await DailySummaryService.instance.handleResponse(response);
+      return;
+    }
     final tripId = _tripIdFromPayload(payload);
     if (tripId == null) return;
 
@@ -205,6 +217,7 @@ class TrackingService {
 
     final updated = trips[idx].copyWith(category: category, isConfirmed: true);
     await _db.updateTrip(updated);
+    unawaited(WorkPatternService.instance.refresh());
   }
 
   Future<void> _initForegroundTask() async {
@@ -374,25 +387,11 @@ class TrackingService {
       isConfirmed: false,
     );
 
-    // Auto-classify from Work Hours / Named Locations before the drive hits
-    // the review queue (MileIQ-style), then always match named places (Home
-    // detection needs place ids). Address lookup stays opt-in. A 6 s timeout
-    // means a slow geocoder never loses a drive.
+    // Enrich place ids / addresses while the geocoder opt-in is on. A 6 s
+    // timeout means a slow geocoder never loses a drive. Work/personal is
+    // guessed afterwards by the work pattern (never auto-confirmed).
     final settings = _db.getSettings();
-    final places = _db.getAllLocations();
-    // When Home is set, leave work-hours auto-confirm off so the return-Home
-    // prompt can still ask about the day's unconfirmed drives.
-    final home = homePlace(places);
-    final autoCat = AutoClassifier().classify(
-      startTime: start,
-      startLat: points.isEmpty ? 0.0 : points.first.latitude,
-      startLng: points.isEmpty ? 0.0 : points.first.longitude,
-      workHours: home == null ? settings.workHours : const [],
-      namedLocations: places,
-    );
-    var toSave = autoCat != null
-        ? trip.copyWith(category: autoCat, isConfirmed: true)
-        : trip;
+    var toSave = trip;
 
     if (points.length >= 2) {
       toSave = await TripEnricher.instance
@@ -404,20 +403,10 @@ class TrackingService {
     unawaited(TripSyncService.instance.upsert(toSave));
     unawaited(TrackingHealthService.instance.recordActivity(toSave.endTime));
 
-    final workday = await WorkdaySessionService.instance.considerTrip(
-      toSave,
-      notificationsEnabled: settings.notificationsEnabled,
-    );
-
-    // Per-trip classify alert is skipped when the return-Home prompt covers
-    // this drive — one ask for the whole loop is enough.
-    final coveredByWorkday = workday != null &&
-        workday.unconfirmed.any((t) => t.id == toSave.id);
-    if (settings.notificationsEnabled &&
-        !toSave.isConfirmed &&
-        !coveredByWorkday) {
-      await _showTripEndedNotification(toSave);
-    }
+    // Group a return-Home loop in the app. No notification: the work pattern
+    // guesses work/personal and the end-of-day summary is the only drive alert.
+    await WorkdaySessionService.instance.considerTrip(toSave);
+    unawaited(WorkPatternService.instance.refresh());
 
     debugPrint('TRIP ENDED: ${toSave.formattedDistance} in ${toSave.formattedDuration}');
   }
@@ -454,60 +443,6 @@ class TrackingService {
     }
     if (thinned.last != points.last) thinned.add(points.last);
     return thinned;
-  }
-
-  Future<void> _showTripEndedNotification(Trip trip) async {
-    final title = AppStrings.tripEndedNotificationTitle;
-    String body;
-    final endLabel = placeLabel(
-      trip.endLocationId,
-      trip.endAddress,
-      locationsById(_db.getAllLocations()),
-    );
-    if (trip.endLocationId != null) {
-      body = '${trip.distanceMiles.toStringAsFixed(1)} mi drive to $endLabel. Tap to classify.';
-    } else {
-      body = AppStrings.tripEndedNotificationBody
-          .replaceFirst('%s', trip.distanceMiles.toStringAsFixed(1));
-    }
-
-    const androidDetails = AndroidNotificationDetails(
-      'milemaid_trips',
-      'Trip Notifications',
-      channelDescription: 'Classify your recent drive',
-      importance: Importance.high,
-      priority: Priority.high,
-      actions: <AndroidNotificationAction>[
-        AndroidNotificationAction(
-          actionBusiness,
-          'Business',
-          showsUserInterface: true,
-        ),
-        AndroidNotificationAction(
-          actionPersonal,
-          'Personal',
-          showsUserInterface: true,
-        ),
-        AndroidNotificationAction(
-          actionEdit,
-          'Edit',
-          showsUserInterface: true,
-        ),
-      ],
-    );
-
-    const iosDetails = DarwinNotificationDetails(
-      categoryIdentifier: tripCategoryId,
-    );
-
-    await _notifications?.show(
-      trip.id.hashCode, // unique per trip
-      title,
-      body,
-      const NotificationDetails(android: androidDetails, iOS: iosDetails),
-      // Only the trip id: the category comes from the button the user taps.
-      payload: '$_payloadPrefix${trip.id}',
-    );
   }
 
   /// Stop tracking (rarely used; app is meant to be always on).

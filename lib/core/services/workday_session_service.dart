@@ -1,13 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:milemaid/core/models/named_location.dart';
 import 'package:milemaid/core/models/trip.dart';
 import 'package:milemaid/core/services/database_service.dart';
 import 'package:milemaid/core/services/workday_session.dart';
 
-/// Persists a closed Home→Home loop so the UI can ask "all business?"
+/// Persists a closed Home→Home loop so the home screen can offer review.
 class PendingWorkdayPrompt {
   const PendingWorkdayPrompt({
     required this.tripIds,
@@ -44,14 +42,17 @@ class PendingWorkdayPrompt {
   }
 }
 
-/// Detects return-Home sessions, stores a pending prompt, and notifies.
+/// Detects return-Home sessions and stores a pending in-app prompt.
+/// The end-of-day summary is the only drive notification.
 class WorkdaySessionService {
   WorkdaySessionService._();
   static final WorkdaySessionService instance = WorkdaySessionService._();
 
   static const _pendingKey = 'pending_workday_prompt';
   static const _focusKey = 'workday_review_focus_ids';
-  static const notificationId = 71001;
+
+  /// Payload from older builds that notified on return-Home. Tapping one
+  /// still opens the home screen.
   static const payloadOpen = 'workday:review';
 
   final DatabaseService _db = DatabaseService();
@@ -61,12 +62,6 @@ class WorkdaySessionService {
   /// When set, the review deck only shows these unconfirmed trip ids.
   final ValueNotifier<List<String>?> focusTripIds =
       ValueNotifier<List<String>?>(null);
-
-  FlutterLocalNotificationsPlugin? _notifications;
-
-  void attachNotifications(FlutterLocalNotificationsPlugin? plugin) {
-    _notifications = plugin;
-  }
 
   void loadPending() {
     pending.value = _readPending();
@@ -125,10 +120,8 @@ class WorkdaySessionService {
   /// After a trip is saved (with place ids), close a workday session if this
   /// drive returned to Home. Merges into any existing pending prompt so a
   /// second loop the same day does not drop earlier unconfirmed legs.
-  Future<WorkdaySession?> considerTrip(
-    Trip saved, {
-    bool notificationsEnabled = true,
-  }) async {
+  /// Does not notify: the end-of-day summary is the only drive alert.
+  Future<WorkdaySession?> considerTrip(Trip saved) async {
     final home = homePlace(_db.getAllLocations());
     if (home == null) return null;
 
@@ -169,39 +162,6 @@ class WorkdaySessionService {
       homePlaceId: home.id,
     );
     await _writePending(prompt);
-
-    if (notificationsEnabled) {
-      await _notify(prompt, home);
-    }
     return session;
-  }
-
-  Future<void> _notify(
-    PendingWorkdayPrompt prompt,
-    NamedLocation home,
-  ) async {
-    final miles = prompt.totalMiles.toStringAsFixed(1);
-    final count = prompt.driveCount;
-    final title = 'Back at ${home.name}';
-    final body = count == 1
-        ? '1 drive ($miles mi). Was it business?'
-        : '$count drives ($miles mi). Were they all business?';
-
-    const android = AndroidNotificationDetails(
-      'milemaid_workday',
-      'Workday review',
-      channelDescription: 'Ask after you return home whether drives were business',
-      importance: Importance.high,
-      priority: Priority.high,
-    );
-    const ios = DarwinNotificationDetails();
-
-    await _notifications?.show(
-      notificationId,
-      title,
-      body,
-      const NotificationDetails(android: android, iOS: ios),
-      payload: payloadOpen,
-    );
   }
 }

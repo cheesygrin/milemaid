@@ -275,8 +275,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           ListTile(
             leading: const Icon(Icons.auto_awesome),
-            title: const Text('Auto-classification'),
-            subtitle: const Text('Work hours and named locations'),
+            title: const Text('Work pattern'),
+            subtitle: const Text('How work drives are recognized, daily summary'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/auto-classify'),
           ),

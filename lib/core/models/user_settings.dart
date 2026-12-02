@@ -23,9 +23,9 @@ class UserSettings with _$UserSettings {
     /// those two points to the device/platform geocoder (Apple on iOS).
     @Default(false) bool geocodingEnabled,
     @Default('') String defaultVehicleId,
-    /// Work-hours windows that auto-classify drives as Business.
+    /// Work-hours windows. Arriving during these hours counts toward a work guess.
     @Default([]) List<WorkHours> workHours,
-    /// Saved places that auto-classify drives starting near them as Business.
+    /// Legacy place list. Moved into Places once, then cleared.
     @Default([]) List<NamedLocation> namedLocations,
     /// User-defined category labels (label + color).
     @Default([]) List<CategoryLabel> customCategories,

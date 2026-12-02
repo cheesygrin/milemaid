@@ -74,9 +74,13 @@ class TripCard extends StatelessWidget {
                         color: AppColors.warning.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text(
-                        'Needs review',
-                        style: TextStyle(
+                      child: Text(
+                        trip.category == TripCategory.business
+                            ? 'Looks like work'
+                            : trip.category == TripCategory.personal
+                                ? 'Looks like personal'
+                                : 'Needs review',
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: AppColors.warning,

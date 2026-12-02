@@ -1,23 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:milemaid/core/constants/app_colors.dart';
-import 'package:milemaid/core/constants/app_strings.dart';
-import 'package:milemaid/core/models/trip.dart';
 import 'package:milemaid/core/services/workday_session_service.dart';
-import 'package:milemaid/features/dashboard/providers/dashboard_provider.dart';
-import 'package:milemaid/features/trips/providers/trips_provider.dart';
 
-/// Asks whether the Home→Home loop was all business.
-class WorkdayPromptBanner extends ConsumerStatefulWidget {
+/// Shown after a Home→Home loop closes. It opens the day's review and does
+/// not confirm drives on its own — the end-of-day summary is that ask.
+class WorkdayPromptBanner extends StatefulWidget {
   const WorkdayPromptBanner({super.key});
 
   @override
-  ConsumerState<WorkdayPromptBanner> createState() =>
-      _WorkdayPromptBannerState();
+  State<WorkdayPromptBanner> createState() => _WorkdayPromptBannerState();
 }
 
-class _WorkdayPromptBannerState extends ConsumerState<WorkdayPromptBanner> {
+class _WorkdayPromptBannerState extends State<WorkdayPromptBanner> {
   final _service = WorkdaySessionService.instance;
 
   @override
@@ -37,43 +32,10 @@ class _WorkdayPromptBannerState extends ConsumerState<WorkdayPromptBanner> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _markAllBusiness(PendingWorkdayPrompt prompt) async {
-    final previous = <String, TripCategory>{};
-    final byId = {for (final t in ref.read(tripsProvider)) t.id: t};
-    for (final id in prompt.tripIds) {
-      final trip = byId[id];
-      if (trip != null) previous[id] = trip.category;
-    }
-
-    await ref
-        .read(tripsProvider.notifier)
-        .classifyTrips(prompt.tripIds, TripCategory.business);
+  Future<void> _openDayReview() async {
     await _service.clearPending();
-    ref.read(dashboardProvider.notifier).refresh();
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            prompt.driveCount == 1
-                ? 'Marked 1 drive as Business'
-                : 'Marked ${prompt.driveCount} drives as Business',
-          ),
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(
-            label: AppStrings.undo,
-            onPressed: () async {
-              for (final entry in previous.entries) {
-                await ref
-                    .read(tripsProvider.notifier)
-                    .unclassifyTrip(entry.key, entry.value);
-              }
-              ref.read(dashboardProvider.notifier).refresh();
-            },
-          ),
-        ),
-      );
+    context.push('/day-review');
   }
 
   Future<void> _reviewOneByOne(PendingWorkdayPrompt prompt) async {
@@ -110,7 +72,7 @@ class _WorkdayPromptBannerState extends ConsumerState<WorkdayPromptBanner> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Back home — were these all business?',
+                'Back home',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: scheme.onSurface,
@@ -126,8 +88,8 @@ class _WorkdayPromptBannerState extends ConsumerState<WorkdayPromptBanner> {
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: () => _markAllBusiness(prompt),
-                child: const Text('Yes, all business'),
+                onPressed: _openDayReview,
+                child: const Text('Review drives'),
               ),
               const SizedBox(height: 4),
               Row(
@@ -135,7 +97,7 @@ class _WorkdayPromptBannerState extends ConsumerState<WorkdayPromptBanner> {
                   Expanded(
                     child: TextButton(
                       onPressed: () => _reviewOneByOne(prompt),
-                      child: const Text('Review one by one'),
+                      child: const Text('Swipe through them'),
                     ),
                   ),
                   TextButton(

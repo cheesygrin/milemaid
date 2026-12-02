@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:milemaid/core/constants/app_colors.dart';
 import 'package:milemaid/features/trips/providers/unconfirmed_trips_provider.dart';
 
-/// One-line entry to the review deck. The cards themselves live on `/review`.
+/// One-line entry to the swipe deck, plus the end-of-day review.
 class ClassifyQueueSection extends ConsumerWidget {
   const ClassifyQueueSection({super.key});
 
@@ -22,27 +22,32 @@ class ClassifyQueueSection extends ConsumerWidget {
       child: Material(
         color: AppColors.warning.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => context.push('/review'),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                const Icon(Icons.swipe, color: AppColors.warning, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+          child: Row(
+            children: [
+              const Icon(Icons.swipe, color: AppColors.warning, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: InkWell(
+                  onTap: () => context.push('/review'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
                     ),
                   ),
                 ),
-                Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-              ],
-            ),
+              ),
+              TextButton(
+                onPressed: () => context.push('/day-review'),
+                child: const Text('Review all'),
+              ),
+            ],
           ),
         ),
       ),

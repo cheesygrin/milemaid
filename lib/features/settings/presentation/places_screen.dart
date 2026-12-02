@@ -124,8 +124,8 @@ class _PlacesScreenState extends ConsumerState<PlacesScreen> {
     final nameCtrl = TextEditingController(text: existing.name);
     var radius = existing.radiusMeters.clamp(50, 500).toDouble();
     var defaultCategory = existing.defaultCategory;
-    final purposeCtrl = TextEditingController(text: existing.defaultPurpose ?? '');
     var isHome = existing.isHome;
+    final purposeCtrl = TextEditingController(text: existing.defaultPurpose ?? '');
     var nameError = false;
 
     final saved = await showDialog<bool>(
@@ -148,7 +148,7 @@ class _PlacesScreenState extends ConsumerState<PlacesScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('This is Home'),
                   subtitle: const Text(
-                    'Leaving and returning here groups the day’s drives for one classify prompt.',
+                    'Leaving and returning here groups the day. The drive home after work counts as business.',
                   ),
                   value: isHome,
                   onChanged: (v) => setDialogState(() => isHome = v),
