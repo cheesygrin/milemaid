@@ -85,6 +85,30 @@ void main() {
     expect(session.totalMiles, 15);
   });
 
+  test('detects an overnight leave Friday return Saturday loop', () {
+    final leave = _trip(
+      id: 'night1',
+      start: DateTime(2026, 3, 13, 22), // Friday
+      end: DateTime(2026, 3, 13, 22, 40),
+      startId: 'home',
+      endId: 'client',
+    );
+    final back = _trip(
+      id: 'night2',
+      start: DateTime(2026, 3, 14, 1), // Saturday
+      end: DateTime(2026, 3, 14, 1, 30),
+      startId: 'client',
+      endId: 'home',
+    );
+    final session = detectReturnHomeSession(
+      justEnded: back,
+      allTrips: [leave, back],
+      home: home,
+    );
+    expect(session, isNotNull);
+    expect(session!.tripIds, ['night1', 'night2']);
+  });
+
   test('ignores a single drive that never left as a multi-leg day', () {
     final loop = _trip(
       id: 'solo',

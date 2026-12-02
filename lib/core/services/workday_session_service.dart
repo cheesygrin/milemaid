@@ -50,12 +50,17 @@ class WorkdaySessionService {
   static final WorkdaySessionService instance = WorkdaySessionService._();
 
   static const _pendingKey = 'pending_workday_prompt';
+  static const _focusKey = 'workday_review_focus_ids';
   static const notificationId = 71001;
   static const payloadOpen = 'workday:review';
 
   final DatabaseService _db = DatabaseService();
   final ValueNotifier<PendingWorkdayPrompt?> pending =
       ValueNotifier<PendingWorkdayPrompt?>(null);
+
+  /// When set, the review deck only shows these unconfirmed trip ids.
+  final ValueNotifier<List<String>?> focusTripIds =
+      ValueNotifier<List<String>?>(null);
 
   FlutterLocalNotificationsPlugin? _notifications;
 
@@ -65,6 +70,7 @@ class WorkdaySessionService {
 
   void loadPending() {
     pending.value = _readPending();
+    focusTripIds.value = _readFocusIds();
   }
 
   PendingWorkdayPrompt? _readPending() {
@@ -87,10 +93,38 @@ class WorkdaySessionService {
     pending.value = prompt;
   }
 
+  List<String>? _readFocusIds() {
+    final raw = _db.readMeta(_focusKey);
+    if (raw == null) return null;
+    try {
+      final list = (jsonDecode(raw) as List<dynamic>).cast<String>();
+      return list.isEmpty ? null : list;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeFocusIds(List<String>? ids) async {
+    await _db.writeMeta(
+      _focusKey,
+      ids == null || ids.isEmpty ? null : jsonEncode(ids),
+    );
+    focusTripIds.value = ids == null || ids.isEmpty ? null : ids;
+  }
+
   Future<void> clearPending() => _writePending(null);
 
+  Future<void> clearFocus() => _writeFocusIds(null);
+
+  /// Open the swipe deck on just these drives (and drop the banner).
+  Future<void> openFocusedReview(List<String> tripIds) async {
+    await _writeFocusIds(tripIds);
+    await clearPending();
+  }
+
   /// After a trip is saved (with place ids), close a workday session if this
-  /// drive returned to Home.
+  /// drive returned to Home. Merges into any existing pending prompt so a
+  /// second loop the same day does not drop earlier unconfirmed legs.
   Future<WorkdaySession?> considerTrip(
     Trip saved, {
     bool notificationsEnabled = true,
@@ -106,12 +140,31 @@ class WorkdaySessionService {
     if (session == null) return null;
 
     final unconfirmed = session.unconfirmed;
-    if (unconfirmed.length < 2) return null;
+    // At least one unconfirmed leg is enough when Home is set (work hours may
+    // have already confirmed the rest).
+    if (unconfirmed.isEmpty) return null;
+
+    final existing = _readPending();
+    final mergedIds = <String>{
+      ...?existing?.tripIds,
+      ...unconfirmed.map((t) => t.id),
+    }.toList();
+
+    // Prefer live trip objects for miles; fall back for ids already classified.
+    final byId = {for (final t in _db.getAllTrips()) t.id: t};
+    var miles = 0.0;
+    final stillOpen = <String>[];
+    for (final id in mergedIds) {
+      final trip = byId[id];
+      if (trip == null || trip.isConfirmed) continue;
+      stillOpen.add(id);
+      miles += trip.distanceMiles;
+    }
+    if (stillOpen.isEmpty) return null;
 
     final prompt = PendingWorkdayPrompt(
-      tripIds: unconfirmed.map((t) => t.id).toList(),
-      totalMiles:
-          unconfirmed.fold<double>(0, (sum, t) => sum + t.distanceMiles),
+      tripIds: stillOpen,
+      totalMiles: miles,
       closedAt: saved.endTime,
       homePlaceId: home.id,
     );

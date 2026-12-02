@@ -16,6 +16,7 @@ import 'package:milemaid/core/services/place_matcher.dart';
 import 'package:milemaid/core/services/tracking_health_service.dart';
 import 'package:milemaid/core/services/trip_enricher.dart';
 import 'package:milemaid/core/services/trip_sync_service.dart';
+import 'package:milemaid/core/services/workday_session.dart';
 import 'package:milemaid/core/services/workday_session_service.dart';
 import 'package:milemaid/core/utils/date_helpers.dart';
 import 'package:milemaid/core/utils/distance_calculator.dart';
@@ -298,7 +299,9 @@ class TrackingService {
 
     _isTracking = true;
     debugPrint('TrackingService: STARTED');
-    unawaited(TrackingHealthService.instance.checkAndAlert());
+    unawaited(
+      TrackingHealthService.instance.checkAndAlert(trackerRunning: true),
+    );
   }
 
   Future<void> _startPositionStream() async {
@@ -377,11 +380,14 @@ class TrackingService {
     // means a slow geocoder never loses a drive.
     final settings = _db.getSettings();
     final places = _db.getAllLocations();
+    // When Home is set, leave work-hours auto-confirm off so the return-Home
+    // prompt can still ask about the day's unconfirmed drives.
+    final home = homePlace(places);
     final autoCat = AutoClassifier().classify(
       startTime: start,
       startLat: points.isEmpty ? 0.0 : points.first.latitude,
       startLng: points.isEmpty ? 0.0 : points.first.longitude,
-      workHours: settings.workHours,
+      workHours: home == null ? settings.workHours : const [],
       namedLocations: places,
     );
     var toSave = autoCat != null

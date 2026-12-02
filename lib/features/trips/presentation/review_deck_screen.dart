@@ -9,6 +9,7 @@ import 'package:milemaid/core/services/database_service.dart';
 import 'package:milemaid/core/services/place_matcher.dart';
 import 'package:milemaid/features/dashboard/providers/dashboard_provider.dart';
 import 'package:milemaid/features/trips/providers/trips_provider.dart';
+import 'package:milemaid/core/services/workday_session_service.dart';
 import 'package:milemaid/features/trips/providers/unconfirmed_trips_provider.dart';
 import 'package:milemaid/shared/widgets/empty_state.dart';
 import 'package:milemaid/shared/widgets/fade_slide_in.dart';
@@ -20,13 +21,48 @@ Map<String, NamedLocation> get _placesById =>
     locationsById(DatabaseService().getAllLocations());
 
 /// The unreviewed drives, in a column. Swipe the top card and the rest shift up.
-class ReviewDeckScreen extends ConsumerWidget {
+class ReviewDeckScreen extends ConsumerStatefulWidget {
   const ReviewDeckScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pending = ref.watch(unconfirmedTripsProvider);
+  ConsumerState<ReviewDeckScreen> createState() => _ReviewDeckScreenState();
+}
+
+class _ReviewDeckScreenState extends ConsumerState<ReviewDeckScreen> {
+  final _workday = WorkdaySessionService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _workday.focusTripIds.addListener(_onFocus);
+    _workday.loadPending();
+  }
+
+  @override
+  void dispose() {
+    _workday.focusTripIds.removeListener(_onFocus);
+    super.dispose();
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allPending = ref.watch(unconfirmedTripsProvider);
+    final focus = _workday.focusTripIds.value;
+    final pending = focus == null
+        ? allPending
+        : allPending.where((t) => focus.contains(t.id)).toList();
     final left = pending.length;
+
+    // Focused review finished — clear the filter for next time.
+    if (focus != null && left == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _workday.clearFocus();
+      });
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -47,7 +83,9 @@ class ReviewDeckScreen extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                       child: Text(
-                        AppStrings.classifySwipeHint,
+                        focus != null
+                            ? 'From your trip home — swipe to classify.'
+                            : AppStrings.classifySwipeHint,
                         style: TextStyle(
                           fontSize: 13,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,

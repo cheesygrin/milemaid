@@ -20,7 +20,7 @@ class UserSettings with _$UserSettings {
     @Default(true) bool notificationsEnabled,
     @Default(true) bool tripEndConfirmation,
     /// Resolve start/end addresses from coordinates. Opt-in: it sends
-    /// coordinates to a third-party geocoder (Nominatim).
+    /// those two points to the device/platform geocoder (Apple on iOS).
     @Default(false) bool geocodingEnabled,
     @Default('') String defaultVehicleId,
     /// Work-hours windows that auto-classify drives as Business.

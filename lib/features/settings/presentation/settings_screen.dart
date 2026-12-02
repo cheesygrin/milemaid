@@ -219,11 +219,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SwitchListTile(
             title: const Text('Alert on quiet weekends too'),
             subtitle: const Text(
-              'Off by default: two weekdays with no drives triggers a tracking alert. Turn on if you drive Saturdays or Sundays.',
+              'Off by default: two weekdays with no drives triggers a push (email only if signed in and the mail function is deployed). Turn on if you drive Saturdays or Sundays.',
             ),
             value: TrackingHealthService.instance.readPrefs().countWeekends,
             onChanged: (v) async {
               await TrackingHealthService.instance.setCountWeekends(v);
+              setState(() {});
+            },
+          ),
+          ListTile(
+            title: Text(
+              TrackingHealthService.instance.isSnoozed
+                  ? 'Tracking alerts paused'
+                  : 'Pause tracking alerts for a week',
+            ),
+            subtitle: Text(
+              TrackingHealthService.instance.isSnoozed
+                  ? 'Tap to resume alerts (vacation / time off).'
+                  : 'Use when you will not drive for a while so quiet weekdays do not email you.',
+            ),
+            trailing: Icon(
+              TrackingHealthService.instance.isSnoozed
+                  ? Icons.notifications_active_outlined
+                  : Icons.notifications_off_outlined,
+            ),
+            onTap: () async {
+              final health = TrackingHealthService.instance;
+              if (health.isSnoozed) {
+                await health.clearSnooze();
+              } else {
+                await health.snoozeAlerts();
+              }
               setState(() {});
             },
           ),
@@ -291,7 +317,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Text(
                     'MileMaid records your drives so you can build mileage reports.\n\n'
                     'Location stays on this iPhone until you sign in. If you sign in with Apple, Google, or email, your trips, saved places, vehicles, and trip purposes are saved to your account so you can restore them on another phone. That links your email address to your trip history.\n\n'
-                    'If you turn on “Record addresses,” start and end coordinates are sent to OpenStreetMap to look up a street address.\n\n'
+                    'If you turn on “Record addresses,” start and end coordinates are sent to the device geocoder (Apple on iOS) to look up a street address.\n\n'
                     'We do not sell your data, and we do not use it to track you across other companies’ apps or websites.\n\n'
                     'You can export your data, delete it from this phone, or delete your account (which removes the cloud copy) from Settings.\n\n'
                     'MileMaid is a record-keeping tool, not tax advice. You are responsible for the accuracy of any report you submit.',

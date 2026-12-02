@@ -27,6 +27,8 @@ class AppConfig {
 
   /// Shown on the paywall and in Settings; Apple requires both links wherever
   /// a subscription is sold (Guideline 3.1.2).
+  /// Prefer a hosted product page once the marketing site is live; GitHub is
+  /// the stable public copy until then.
   static const String privacyPolicyUrl =
       'https://github.com/cheesygrin/milemaid/blob/main/PRIVACY.md';
   static const String termsOfUseUrl =

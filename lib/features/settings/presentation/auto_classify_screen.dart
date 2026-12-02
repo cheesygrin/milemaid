@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:milemaid/core/models/named_location.dart';
 import 'package:milemaid/core/models/trip.dart';
 import 'package:milemaid/core/models/work_hours.dart';
+import 'package:milemaid/core/services/database_service.dart';
 import 'package:milemaid/core/services/location_service.dart';
+import 'package:milemaid/core/services/trip_sync_service.dart';
 import 'package:milemaid/features/settings/providers/settings_provider.dart';
 import 'package:uuid/uuid.dart';
 
-/// Manage the auto-classification rules (MileIQ-style): work hours and named
-/// locations. A matched drive is pre-marked Business so it skips the swipe queue.
+/// Manage the auto-classification rules: work hours and named places.
+/// Places live in the same Hive store as Settings → Places (including Home).
 class AutoClassifyScreen extends ConsumerStatefulWidget {
   const AutoClassifyScreen({super.key});
 
@@ -18,11 +22,44 @@ class AutoClassifyScreen extends ConsumerStatefulWidget {
 
 class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
   static const _dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  List<NamedLocation> _places = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_migrateAndReload());
+  }
+
+  Future<void> _migrateAndReload() async {
+    final db = DatabaseService();
+    final settings = db.getSettings();
+    // One-time: copy legacy settings.namedLocations into Hive Places.
+    if (settings.namedLocations.isNotEmpty) {
+      final existingIds = db.getAllLocations().map((p) => p.id).toSet();
+      for (final loc in settings.namedLocations) {
+        if (existingIds.contains(loc.id)) continue;
+        await db.saveLocation(loc);
+        unawaited(TripSyncService.instance.upsertPlace(loc));
+      }
+      await ref.read(settingsProvider.notifier).setNamedLocations(const []);
+    }
+    if (mounted) {
+      setState(() => _places = db.getAllLocations());
+    }
+  }
+
+  void _reloadPlaces() {
+    setState(() => _places = DatabaseService().getAllLocations());
+  }
+
+  List<NamedLocation> get _autoPlaces =>
+      _places.where((p) => p.defaultCategory != null).toList();
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final autoPlaces = _autoPlaces;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Auto-classification')),
@@ -30,9 +67,11 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           const _SectionHeader('Work hours'),
-          const Text(
-            'Drives that start during these hours are marked Business automatically.',
-            style: TextStyle(fontSize: 13, color: Colors.grey),
+          Text(
+            homePlaceExists
+                ? 'Paused while a Home place is set — return-home grouping asks about the day instead. Remove Home in Places to use work hours again.'
+                : 'Drives that start during these hours are marked Business automatically.',
+            style: const TextStyle(fontSize: 13, color: Colors.grey),
           ),
           const SizedBox(height: 8),
           if (settings.workHours.isEmpty)
@@ -54,7 +93,7 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: _addWorkHours,
+              onPressed: homePlaceExists ? null : _addWorkHours,
               icon: const Icon(Icons.add),
               label: const Text('Add work hours'),
             ),
@@ -62,25 +101,30 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
           const SizedBox(height: 24),
           const _SectionHeader('Named locations'),
           const Text(
-            'Drives that start near one of these places are marked Business automatically.',
+            'Drives that start near these Places are marked with the category you set. Same list as Settings → Places.',
             style: TextStyle(fontSize: 13, color: Colors.grey),
           ),
           const SizedBox(height: 8),
-          if (settings.namedLocations.isEmpty)
+          if (autoPlaces.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('No saved locations.', style: TextStyle(color: Colors.grey)),
+              child: Text(
+                'No auto-classify places yet. Add one here or set a default category on a Place.',
+                style: TextStyle(color: Colors.grey),
+              ),
             )
           else
-            ...settings.namedLocations.map((loc) => ListTile(
+            ...autoPlaces.map((loc) => ListTile(
                   contentPadding: EdgeInsets.zero,
+                  leading: Icon(loc.isHome ? Icons.home_outlined : Icons.place_outlined),
                   title: Text(loc.name),
-                  subtitle: Text('${loc.radiusMeters.toStringAsFixed(0)} m radius'),
+                  subtitle: Text(
+                    '${loc.defaultCategory!.displayName} • ${loc.radiusMeters.toStringAsFixed(0)} m'
+                    '${loc.isHome ? ' • Home' : ''}',
+                  ),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: () => notifier.setNamedLocations(
-                      settings.namedLocations.where((e) => e.id != loc.id).toList(),
-                    ),
+                    onPressed: () => _clearAutoCategory(loc),
                   ),
                 )),
           Align(
@@ -94,6 +138,26 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
         ],
       ),
     );
+  }
+
+  bool get homePlaceExists => _places.any((p) => p.isHome);
+
+  Future<void> _clearAutoCategory(NamedLocation loc) async {
+    final updated = NamedLocation(
+      id: loc.id,
+      name: loc.name,
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      radiusMeters: loc.radiusMeters,
+      address: loc.address,
+      defaultCategory: null,
+      defaultPurpose: loc.defaultPurpose,
+      isHome: loc.isHome,
+      createdAt: loc.createdAt,
+    );
+    await DatabaseService().saveLocation(updated);
+    unawaited(TripSyncService.instance.upsertPlace(updated));
+    _reloadPlaces();
   }
 
   Future<void> _addWorkHours() async {
@@ -118,76 +182,75 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('Work hours',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 Wrap(
-                  spacing: 8,
+                  spacing: 6,
                   children: List.generate(7, (i) {
-                    final wd = i + 1;
+                    final day = i + 1;
+                    final selected = weekdays.contains(day);
                     return FilterChip(
                       label: Text(_dayLabels[i]),
-                      selected: weekdays.contains(wd),
-                      onSelected: (v) =>
-                          setModal(() => v ? weekdays.add(wd) : weekdays.remove(wd)),
+                      selected: selected,
+                      onSelected: (v) => setModal(() {
+                        if (v) {
+                          weekdays.add(day);
+                        } else {
+                          weekdays.remove(day);
+                        }
+                      }),
                     );
                   }),
                 ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(
-                      child: _TimeButton(
-                        label: 'Start',
-                        time: start,
-                        onTap: () async {
-                          final t = await showTimePicker(context: context, initialTime: start);
-                          if (t != null) setModal(() => start = t);
-                        },
-                      ),
+                    _TimeButton(
+                      label: 'Start',
+                      time: start,
+                      onTap: () async {
+                        final picked = await showTimePicker(
+                          context: ctx,
+                          initialTime: start,
+                        );
+                        if (picked != null) setModal(() => start = picked);
+                      },
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _TimeButton(
-                        label: 'End',
-                        time: end,
-                        onTap: () async {
-                          final t = await showTimePicker(context: context, initialTime: end);
-                          if (t != null) setModal(() => end = t);
-                        },
-                      ),
+                    const SizedBox(width: 8),
+                    _TimeButton(
+                      label: 'End',
+                      time: end,
+                      onTap: () async {
+                        final picked = await showTimePicker(
+                          context: ctx,
+                          initialTime: end,
+                        );
+                        if (picked != null) setModal(() => end = picked);
+                      },
                     ),
                   ],
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextButton(
-                          onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: weekdays.isEmpty
-                            ? null
-                            : () {
-                                final wh = WorkHours(
-                                  id: const Uuid().v4(),
-                                  weekdays: weekdays.toList()..sort(),
-                                  startMinutes: start.hour * 60 + start.minute,
-                                  endMinutes: end.hour * 60 + end.minute,
-                                );
-                                final notifier = ref.read(settingsProvider.notifier);
-                                notifier.setWorkHours([
-                                  ...ref.read(settingsProvider).workHours,
-                                  wh,
-                                ]);
-                                Navigator.pop(ctx);
-                              },
-                        child: const Text('Save'),
-                      ),
-                    ),
-                  ],
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: weekdays.isEmpty
+                        ? null
+                        : () {
+                            final wh = WorkHours(
+                              id: const Uuid().v4(),
+                              weekdays: weekdays.toList()..sort(),
+                              startMinutes: start.hour * 60 + start.minute,
+                              endMinutes: end.hour * 60 + end.minute,
+                            );
+                            final current = ref.read(settingsProvider).workHours;
+                            ref
+                                .read(settingsProvider.notifier)
+                                .setWorkHours([...current, wh]);
+                            Navigator.pop(ctx);
+                          },
+                    child: const Text('Save'),
+                  ),
                 ),
               ],
             ),
@@ -236,7 +299,7 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'The location is saved at your current position.',
+                'Saved at your current position into Places.',
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
             ],
@@ -264,10 +327,9 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
       defaultCategory: cat,
       createdAt: DateTime.now(),
     );
-    ref.read(settingsProvider.notifier).setNamedLocations([
-      ...ref.read(settingsProvider).namedLocations,
-      loc,
-    ]);
+    await DatabaseService().saveLocation(loc);
+    unawaited(TripSyncService.instance.upsertPlace(loc));
+    _reloadPlaces();
   }
 }
 

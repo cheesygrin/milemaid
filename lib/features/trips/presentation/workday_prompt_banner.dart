@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:milemaid/core/constants/app_colors.dart';
+import 'package:milemaid/core/constants/app_strings.dart';
 import 'package:milemaid/core/models/trip.dart';
 import 'package:milemaid/core/services/workday_session_service.dart';
 import 'package:milemaid/features/dashboard/providers/dashboard_provider.dart';
@@ -36,21 +38,48 @@ class _WorkdayPromptBannerState extends ConsumerState<WorkdayPromptBanner> {
   }
 
   Future<void> _markAllBusiness(PendingWorkdayPrompt prompt) async {
+    final previous = <String, TripCategory>{};
+    final byId = {for (final t in ref.read(tripsProvider)) t.id: t};
+    for (final id in prompt.tripIds) {
+      final trip = byId[id];
+      if (trip != null) previous[id] = trip.category;
+    }
+
     await ref
         .read(tripsProvider.notifier)
         .classifyTrips(prompt.tripIds, TripCategory.business);
     await _service.clearPending();
     ref.read(dashboardProvider.notifier).refresh();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          prompt.driveCount == 1
-              ? 'Marked 1 drive as Business'
-              : 'Marked ${prompt.driveCount} drives as Business',
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            prompt.driveCount == 1
+                ? 'Marked 1 drive as Business'
+                : 'Marked ${prompt.driveCount} drives as Business',
+          ),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: AppStrings.undo,
+            onPressed: () async {
+              for (final entry in previous.entries) {
+                await ref
+                    .read(tripsProvider.notifier)
+                    .unclassifyTrip(entry.key, entry.value);
+              }
+              ref.read(dashboardProvider.notifier).refresh();
+            },
+          ),
         ),
-      ),
-    );
+      );
+  }
+
+  Future<void> _reviewOneByOne(PendingWorkdayPrompt prompt) async {
+    await _service.openFocusedReview(prompt.tripIds);
+    if (!mounted) return;
+    context.push('/review');
   }
 
   Future<void> _dismiss() async {
@@ -96,15 +125,19 @@ class _WorkdayPromptBannerState extends ConsumerState<WorkdayPromptBanner> {
                 ),
               ),
               const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => _markAllBusiness(prompt),
+                child: const Text('Yes, all business'),
+              ),
+              const SizedBox(height: 4),
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton(
-                      onPressed: () => _markAllBusiness(prompt),
-                      child: const Text('Yes, all business'),
+                    child: TextButton(
+                      onPressed: () => _reviewOneByOne(prompt),
+                      child: const Text('Review one by one'),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   TextButton(
                     onPressed: _dismiss,
                     child: const Text('Not now'),

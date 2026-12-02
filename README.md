@@ -71,7 +71,7 @@ MileMaid tracks **where you drive**. That data is personal and often legally sen
 - IRS standard mileage rate applied by trip date (72.5¢ Jan–Jun 2026, 76¢ from Jul 1, 2026), or a custom rate
 - One-tap "Mark as Business" and "Duplicate as Return Trip"
 - Home-based workday grouping: leave Home, drive, return Home → one “all business?” prompt
-- Tracking health: after two weekdays with no drives, a push (and email if signed in) warns that mileage may have stopped
+- Tracking health: after two weekdays with no drives, a push warns that mileage may have stopped (email queues when the app next wakes if you are signed in and the mail Cloud Function is deployed)
 
 ## Free and Pro
 

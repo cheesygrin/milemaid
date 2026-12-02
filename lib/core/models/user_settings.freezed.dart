@@ -27,7 +27,7 @@ mixin _$UserSettings {
   bool get tripEndConfirmation => throw _privateConstructorUsedError;
 
   /// Resolve start/end addresses from coordinates. Opt-in: it sends
-  /// coordinates to a third-party geocoder (Nominatim).
+  /// those two points to the device/platform geocoder (Apple on iOS).
   bool get geocodingEnabled => throw _privateConstructorUsedError;
   String get defaultVehicleId => throw _privateConstructorUsedError;
 
@@ -325,7 +325,7 @@ class _$UserSettingsImpl extends _UserSettings {
   final bool tripEndConfirmation;
 
   /// Resolve start/end addresses from coordinates. Opt-in: it sends
-  /// coordinates to a third-party geocoder (Nominatim).
+  /// those two points to the device/platform geocoder (Apple on iOS).
   @override
   @JsonKey()
   final bool geocodingEnabled;
@@ -482,7 +482,7 @@ abstract class _UserSettings extends UserSettings {
   @override
 
   /// Resolve start/end addresses from coordinates. Opt-in: it sends
-  /// coordinates to a third-party geocoder (Nominatim).
+  /// those two points to the device/platform geocoder (Apple on iOS).
   bool get geocodingEnabled;
   @override
   String get defaultVehicleId;

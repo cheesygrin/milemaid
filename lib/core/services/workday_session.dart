@@ -1,7 +1,7 @@
 import 'package:milemaid/core/models/named_location.dart';
 import 'package:milemaid/core/models/trip.dart';
 
-/// A Home → … → Home loop of drives on one calendar day.
+/// A Home → … → Home loop of drives (may span midnight).
 class WorkdaySession {
   const WorkdaySession({
     required this.homePlaceId,
@@ -24,6 +24,9 @@ class WorkdaySession {
   int get driveCount => trips.length;
 }
 
+/// How long a leave-Home → return-Home loop may span (covers overnight).
+const Duration workdaySessionMaxSpan = Duration(hours: 36);
+
 /// The single Home place, if the user marked one.
 NamedLocation? homePlace(List<NamedLocation> places) {
   for (final place in places) {
@@ -38,43 +41,43 @@ bool tripStartsAt(Trip trip, NamedLocation home) =>
 bool tripEndsAt(Trip trip, NamedLocation home) =>
     trip.endLocationId == home.id;
 
-DateTime _calendarDay(DateTime t) => DateTime(t.year, t.month, t.day);
-
-bool _sameDay(DateTime a, DateTime b) =>
-    a.year == b.year && a.month == b.month && a.day == b.day;
-
 /// When [justEnded] finishes at Home, find the leave-Home → return-Home
 /// session that closed with it. Pure: no Hive, no notifications.
 ///
-/// Returns null when there is no Home, the trip did not end at Home, the day
-/// never left Home, or the loop has fewer than two drives.
+/// The leave leg is the latest trip that started at Home at or before this
+/// return, within [maxSpan] (default 36 hours). Calendar day is ignored so
+/// overnight loops still match.
 WorkdaySession? detectReturnHomeSession({
   required Trip justEnded,
   required List<Trip> allTrips,
   required NamedLocation home,
+  Duration maxSpan = workdaySessionMaxSpan,
 }) {
   if (!tripEndsAt(justEnded, home)) return null;
 
-  final dayTrips = allTrips
-      .where((t) => _sameDay(t.startTime, justEnded.endTime))
+  final windowStart = justEnded.endTime.subtract(maxSpan);
+  final candidates = allTrips
+      .where(
+        (t) =>
+            !t.startTime.isBefore(windowStart) &&
+            !t.startTime.isAfter(justEnded.startTime),
+      )
       .toList()
     ..sort((a, b) => a.startTime.compareTo(b.startTime));
 
-  // Ensure the trip that just ended is present (caller may pass it before
-  // or after persisting).
-  if (!dayTrips.any((t) => t.id == justEnded.id)) {
-    dayTrips.add(justEnded);
-    dayTrips.sort((a, b) => a.startTime.compareTo(b.startTime));
+  if (!candidates.any((t) => t.id == justEnded.id)) {
+    candidates.add(justEnded);
+    candidates.sort((a, b) => a.startTime.compareTo(b.startTime));
   }
 
   Trip? leave;
-  for (final trip in dayTrips) {
+  for (final trip in candidates) {
     if (trip.startTime.isAfter(justEnded.startTime)) break;
     if (tripStartsAt(trip, home)) leave = trip;
   }
   if (leave == null) return null;
 
-  final session = dayTrips
+  final session = candidates
       .where(
         (t) =>
             !t.startTime.isBefore(leave!.startTime) &&
@@ -86,10 +89,4 @@ WorkdaySession? detectReturnHomeSession({
   if (session.last.id != justEnded.id) return null;
 
   return WorkdaySession(homePlaceId: home.id, trips: session);
-}
-
-/// True when [day] is Saturday or Sunday in the device's local calendar.
-bool isWeekendDay(DateTime day) {
-  final local = _calendarDay(day.toLocal());
-  return local.weekday == DateTime.saturday || local.weekday == DateTime.sunday;
 }

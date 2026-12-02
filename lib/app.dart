@@ -241,7 +241,11 @@ class _AppBootstrapState extends ConsumerState<_AppBootstrap>
       // The app may have been launched by tapping a drive notification.
       _openPendingTrip();
       _openWorkdayPrompt();
-      unawaited(TrackingHealthService.instance.checkAndAlert());
+      unawaited(
+        TrackingHealthService.instance.checkAndAlert(
+          trackerRunning: TrackingService().isTracking,
+        ),
+      );
     });
   }
 
@@ -323,7 +327,11 @@ class _AppBootstrapState extends ConsumerState<_AppBootstrap>
       }
       ref.read(dashboardProvider.notifier).refresh();
       ref.read(tripsProvider.notifier).refresh();
-      unawaited(TrackingHealthService.instance.checkAndAlert());
+      unawaited(
+        TrackingHealthService.instance.checkAndAlert(
+          trackerRunning: TrackingService().isTracking,
+        ),
+      );
     }
   }
 

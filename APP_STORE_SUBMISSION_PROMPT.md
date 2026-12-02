@@ -103,7 +103,7 @@ class AppConfig {
    - Create a new file at `assets/privacy_policy.md` (or `docs/privacy_policy.md`) containing a clear, professional privacy policy tailored to this app.
      Key points it must cover (use professional language):
      - We collect precise location only while the app is actively tracking drives (with user consent).
-     - Location stays on the device until the user signs in. Signing in saves trips to the user's Firebase account (linked to their email). Address lookup, when enabled, sends coordinates to OpenStreetMap.
+     - Location stays on the device until the user signs in. Signing in saves trips to the user's Firebase account (linked to their email). Address lookup, when enabled, sends coordinates to the device geocoder.
      - We do not sell or share personal data with third parties.
      - Data is only used for generating local mileage reports for the user's own tax/accounting purposes.
      - User can export or delete all data at any time.
@@ -123,7 +123,7 @@ class AppConfig {
      - How to fill the App Privacy section (precise location data linked to user, etc.).
      - Recommended review notes text explaining background location.
      - List of required screenshots and what they should demonstrate.
-     - Bundle ID confirmation (should be com.timrose.milemaid or whatever is currently in the project).
+     - Bundle ID confirmation (should be com.zerodelta.milemaid (current App Store / Firebase bundle)).
    - Also remind them they need a real Apple Developer account ($99/year) and to create the app record before uploading.
 
 6. **Build & Verification Steps (Execute These)**

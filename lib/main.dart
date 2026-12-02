@@ -48,6 +48,8 @@ Future<void> main() async {
   // also covers iOS relaunching the app in the background after a significant
   // location change, when no frame is drawn and widget callbacks never run.
   unawaited(TrackingService().resumeIfAuthorized().then((_) {
-    return TrackingHealthService.instance.checkAndAlert();
+    return TrackingHealthService.instance.checkAndAlert(
+      trackerRunning: TrackingService().isTracking,
+    );
   }));
 }
