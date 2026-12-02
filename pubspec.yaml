@@ -53,6 +53,7 @@ dependencies:
 
   # Notifications
   flutter_local_notifications: ^18.0.1
+  timezone: ^0.10.1
 
   # Monetization (in-app subscriptions for Pro/Premium)
   in_app_purchase: ^3.2.0

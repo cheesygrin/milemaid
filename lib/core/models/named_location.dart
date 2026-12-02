@@ -18,6 +18,10 @@ class NamedLocation {
   final String? defaultPurpose;
   final DateTime createdAt;
 
+  /// The user's home. Drives ending here after work are the drive back to the
+  /// home office; drives ending here otherwise are personal.
+  final bool isHome;
+
   const NamedLocation({
     required this.id,
     required this.name,
@@ -28,6 +32,7 @@ class NamedLocation {
     this.defaultCategory,
     this.defaultPurpose,
     required this.createdAt,
+    this.isHome = false,
   });
 
   NamedLocation copyWith({
@@ -40,6 +45,7 @@ class NamedLocation {
     TripCategory? defaultCategory,
     String? defaultPurpose,
     DateTime? createdAt,
+    bool? isHome,
   }) {
     return NamedLocation(
       id: id ?? this.id,
@@ -51,6 +57,7 @@ class NamedLocation {
       defaultCategory: defaultCategory ?? this.defaultCategory,
       defaultPurpose: defaultPurpose ?? this.defaultPurpose,
       createdAt: createdAt ?? this.createdAt,
+      isHome: isHome ?? this.isHome,
     );
   }
 
@@ -64,6 +71,7 @@ class NamedLocation {
         'defaultCategory': defaultCategory?.name,
         'defaultPurpose': defaultPurpose,
         'createdAt': createdAt.toIso8601String(),
+        'isHome': isHome,
       };
 
   /// Tolerant: unknown/missing optional keys become null; invalid or missing
@@ -82,6 +90,7 @@ class NamedLocation {
       defaultPurpose: json['defaultPurpose'] as String?,
       createdAt: DateTime.parse(
           json['createdAt'] as String? ?? DateTime.now().toIso8601String()),
+      isHome: json['isHome'] as bool? ?? false,
     );
   }
 }

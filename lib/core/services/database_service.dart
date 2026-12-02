@@ -192,6 +192,21 @@ class DatabaseService {
   Future<void> saveBackupState(BackupState state) =>
       _settings.put(_backupStateKey, jsonEncode(state.toJson()));
 
+  // SMALL JSON VALUES (work-pattern prefs, dismissed home suggestions).
+  // Kept in the settings box under their own keys, outside freezed UserSettings.
+  Map<String, dynamic>? getJson(String key) {
+    final raw = _settings.get(key);
+    if (raw == null) return null;
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> putJson(String key, Map<String, dynamic> value) =>
+      _settings.put(key, jsonEncode(value));
+
   // MERGE LOOKUPS (used by BackupService.mergeSnapshot; add-only, never
   // overwrite).
   bool hasTrip(String id) => _trips.containsKey(id);

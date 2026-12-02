@@ -113,6 +113,7 @@ class _PlacesScreenState extends ConsumerState<PlacesScreen> {
     final nameCtrl = TextEditingController(text: existing.name);
     var radius = existing.radiusMeters.clamp(50, 500).toDouble();
     var defaultCategory = existing.defaultCategory;
+    var isHome = existing.isHome;
     final purposeCtrl = TextEditingController(text: existing.defaultPurpose ?? '');
     var nameError = false;
 
@@ -160,6 +161,13 @@ class _PlacesScreenState extends ConsumerState<PlacesScreen> {
                     hintText: 'Client visit',
                   ),
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('This is Home'),
+                  subtitle: const Text('Drives home after work count as business'),
+                  value: isHome,
+                  onChanged: (v) => setDialogState(() => isHome = v),
+                ),
               ],
             ),
           ),
@@ -195,7 +203,16 @@ class _PlacesScreenState extends ConsumerState<PlacesScreen> {
       defaultCategory: defaultCategory,
       defaultPurpose: purpose.isEmpty ? null : purpose,
       createdAt: existing.createdAt,
+      isHome: isHome,
     );
+    // Only one Home.
+    if (isHome) {
+      for (final other in DatabaseService().getAllLocations()) {
+        if (other.isHome && other.id != existing.id) {
+          await DatabaseService().saveLocation(other.copyWith(isHome: false));
+        }
+      }
+    }
     await DatabaseService().saveLocation(place);
     await _afterChange();
   }

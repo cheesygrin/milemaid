@@ -41,9 +41,18 @@ class ClassifyQueueSection extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      AppStrings.classifyDrives,
-                      style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        Text(
+                          AppStrings.classifyDrives,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () => context.push('/review'),
+                          child: const Text('Review all'),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(

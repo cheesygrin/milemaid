@@ -22,7 +22,7 @@ class TripEnricher {
   final Set<String> _triedTripIds = {};
 
   static final TripEnricher instance = TripEnricher(
-    places: () => DatabaseService().getSettings().namedLocations,
+    places: () => DatabaseService().getAllLocations(),
     lookup: PlatformAddressLookup(),
   );
 

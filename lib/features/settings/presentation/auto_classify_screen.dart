@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:milemaid/core/models/named_location.dart';
 import 'package:milemaid/core/models/trip.dart';
 import 'package:milemaid/core/models/work_hours.dart';
-import 'package:milemaid/core/services/location_service.dart';
+import 'package:milemaid/core/services/work_pattern_service.dart';
 import 'package:milemaid/features/settings/providers/settings_provider.dart';
 import 'package:uuid/uuid.dart';
 
-/// Manage the auto-classification rules (MileIQ-style): work hours and named
-/// locations. A matched drive is pre-marked Business so it skips the swipe queue.
+/// Work pattern settings: work hours (a signal for guessing work drives), the
+/// end-of-day summary time, and the purpose filled in on work drives.
 class AutoClassifyScreen extends ConsumerStatefulWidget {
   const AutoClassifyScreen({super.key});
 
@@ -23,15 +22,17 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final prefs = WorkPatternService.instance.prefs;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Auto-classification')),
+      appBar: AppBar(title: const Text('Work pattern')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           const _SectionHeader('Work hours'),
           const Text(
-            'Drives that start during these hours are marked Business automatically.',
+            'Arriving somewhere during these hours counts toward work. '
+            'Not set: weekdays 7 AM to 6 PM.',
             style: TextStyle(fontSize: 13, color: Colors.grey),
           ),
           const SizedBox(height: 8),
@@ -60,36 +61,35 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
             ),
           ),
           const SizedBox(height: 24),
-          const _SectionHeader('Named locations'),
+          const _SectionHeader('End-of-day summary'),
           const Text(
-            'Drives that start near one of these places are marked Business automatically.',
+            'One notification a day with your drives sorted into work and '
+            'personal. Confirm them all with one tap.',
             style: TextStyle(fontSize: 13, color: Colors.grey),
           ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Summary time'),
+            trailing: Text(_fmtMinutes(prefs.summaryMinutes)),
+            onTap: _pickSummaryTime,
+          ),
+          const SizedBox(height: 16),
+          const _SectionHeader('Work purpose'),
+          const Text(
+            'Filled in on drives the app labels as work.',
+            style: TextStyle(fontSize: 13, color: Colors.grey),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(prefs.workPurpose),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: _editWorkPurpose,
+          ),
           const SizedBox(height: 8),
-          if (settings.namedLocations.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('No saved locations.', style: TextStyle(color: Colors.grey)),
-            )
-          else
-            ...settings.namedLocations.map((loc) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(loc.name),
-                  subtitle: Text('${loc.radiusMeters.toStringAsFixed(0)} m radius'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => notifier.setNamedLocations(
-                      settings.namedLocations.where((e) => e.id != loc.id).toList(),
-                    ),
-                  ),
-                )),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _addLocation,
-              icon: const Icon(Icons.add),
-              label: const Text('Add location'),
-            ),
+          const Text(
+            'Named places (Settings > Places) also count: mark a place Home, or '
+            'give it a default category.',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
         ],
       ),
@@ -197,77 +197,50 @@ class _AutoClassifyScreenState extends ConsumerState<AutoClassifyScreen> {
     );
   }
 
-  Future<void> _addLocation() async {
-    final nameCtrl = TextEditingController();
-    final radiusCtrl = TextEditingController(text: '100');
-    var cat = TripCategory.business;
-
-    final ok = await showDialog<bool>(
+  Future<void> _pickSummaryTime() async {
+    final current = WorkPatternService.instance.prefs;
+    final picked = await showTimePicker(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Add location'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              TextField(
-                controller: radiusCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Radius (meters)'),
-              ),
-              const SizedBox(height: 12),
-              const Text('Auto-classify as', style: TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: TripCategory.values.map((c) {
-                  return ChoiceChip(
-                    label: Text(c.displayName),
-                    selected: c == cat,
-                    onSelected: (_) => setModal(() => cat = c),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'The location is saved at your current position.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-          ],
-        ),
+      initialTime: TimeOfDay(
+        hour: current.summaryMinutes ~/ 60,
+        minute: current.summaryMinutes % 60,
       ),
     );
-    if (ok != true) return;
+    if (picked == null) return;
+    await WorkPatternService.instance.savePrefs(WorkPatternPrefs(
+      summaryMinutes: picked.hour * 60 + picked.minute,
+      workPurpose: current.workPurpose,
+    ));
+    if (mounted) setState(() {});
+  }
 
-    final name = nameCtrl.text.trim();
-    if (name.isEmpty) return;
-
-    final pos = await LocationService().getCurrentPosition();
-    final radius = int.tryParse(radiusCtrl.text.trim()) ?? 100;
-    final loc = NamedLocation(
-      id: const Uuid().v4(),
-      name: name,
-      latitude: pos?.latitude ?? 0.0,
-      longitude: pos?.longitude ?? 0.0,
-      radiusMeters: radius.toDouble(),
-      defaultCategory: cat,
-      createdAt: DateTime.now(),
+  Future<void> _editWorkPurpose() async {
+    final current = WorkPatternService.instance.prefs;
+    final ctrl = TextEditingController(text: current.workPurpose);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Work purpose'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Business appointment'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
     );
-    ref.read(settingsProvider.notifier).setNamedLocations([
-      ...ref.read(settingsProvider).namedLocations,
-      loc,
-    ]);
+    if (value == null) return;
+    await WorkPatternService.instance.savePrefs(WorkPatternPrefs(
+      summaryMinutes: current.summaryMinutes,
+      workPurpose: value,
+    ));
+    if (mounted) setState(() {});
   }
 }
 
